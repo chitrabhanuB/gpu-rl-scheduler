@@ -5,8 +5,8 @@ class RLAgent:
     def __init__(self):
         self.q_table = {}
         self.alpha = 0.1
-        self.gamma = 0.95
-        self.epsilon = 0.4
+        self.gamma = 0.9
+        self.epsilon = 0.6
 
     def get_state(self, gpus):
         state = []
@@ -14,8 +14,6 @@ class RLAgent:
         for g in gpus:
             state.extend([
                 g.get_queue_length(),
-                g.current_memory // 10,
-                g.temperature // 10,
                 int(g.crashed)
             ])
 
@@ -44,4 +42,4 @@ class RLAgent:
         )
 
     def decay_epsilon(self):
-        self.epsilon = max(0.05, self.epsilon * 0.995)
+        self.epsilon = max(0.05, self.epsilon * 0.98)

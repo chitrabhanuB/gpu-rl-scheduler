@@ -2,6 +2,8 @@ from environment import GPUEnvironment
 import matplotlib.pyplot as plt
 
 print("Starting program...")
+
+
 def run_simulation(scheduler_name):
     print("\n==============================")
     print(f" Running Scheduler: {scheduler_name.upper()}")
@@ -25,24 +27,35 @@ def run_simulation(scheduler_name):
 
 
 # -----------------------
-# RUN BASELINES
+# BASELINES
 # -----------------------
 
 fcfs_metrics = run_simulation("fcfs")
 rr_metrics = run_simulation("round_robin")
 ll_metrics = run_simulation("least_loaded")
 
+
 # -----------------------
 # TRAIN RL
 # -----------------------
 
 print("\nTraining RL agent...")
+
 train_env = GPUEnvironment(scheduler="rl")
 
-for i in range(1500):
-    train_env.step()
-    if i % 100 == 0:
-        print(f"Training step: {i}")
+for episode in range(300):
+    train_env = GPUEnvironment(scheduler="rl")
+
+    for step in range(30):
+        train_env.step()
+
+    if episode % 50 == 0:
+        print(f"Episode {episode}")
+
+
+# 🔥 freeze exploration (IMPORTANT)
+train_env.agent.epsilon = 0.05
+
 
 # -----------------------
 # TEST RL

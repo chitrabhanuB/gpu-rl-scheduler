@@ -47,6 +47,7 @@ class GPUEnvironment:
         gpu.assign_task(task)
 
     def rl_scheduler(self, task):
+
         state = self.agent.get_state(self.gpus)
 
         action = self.agent.choose_action(state, len(self.gpus))
@@ -54,42 +55,23 @@ class GPUEnvironment:
 
         selected_gpu.assign_task(task)
 
-        # 🔥 REWARD
+        # 🔥 FINAL CLEAN REWARD
         reward = 0
 
-        # 🔹 reward completed work (BIG CHANGE)
-        completed = sum(g.completed_tasks for g in self.gpus)
-        reward += completed * 2
+        # prefer less loaded GPU
+        reward -= selected_gpu.get_queue_length()
 
-        # 🔹 mild queue penalty (not too harsh)
-        total_queue = sum(g.get_queue_length() for g in self.gpus)
-        reward -= total_queue * 0.5
+        # reward healthy GPU
+        if not selected_gpu.crashed:
+            reward += 5
 
-        # 🔹 mild memory penalty
-        total_memory = sum(g.current_memory for g in self.gpus)
-        reward -= total_memory * 0.05
+        # penalize crash strongly
+        if selected_gpu.crashed:
+            reward -= 40
 
-        # 🔹 mild temperature penalty
-        total_temp = sum(g.temperature for g in self.gpus)
-        reward -= total_temp * 0.1
-
-        # 🔹 crash penalty (reduced)
-        for g in self.gpus:
-            if g.crashed:
-                reward -= 30   # 🔥 reduced from 100
-
-        # 🔹 encourage balance
+        # encourage balance
         queues = [g.get_queue_length() for g in self.gpus]
-        reward -= (max(queues) - min(queues))
-
-        # crash penalty
-        for g in self.gpus:
-            if g.crashed:
-                reward -= 100
-
-        # balance reward
-        queues = [g.get_queue_length() for g in self.gpus]
-        reward -= (max(queues) - min(queues))
+        reward -= (max(queues) - min(queues)) * 0.5
 
         next_state = self.agent.get_state(self.gpus)
 

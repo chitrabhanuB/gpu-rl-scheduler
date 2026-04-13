@@ -2,6 +2,8 @@ import random
 from agent import RLAgent
 from gpu import GPU
 from task import Task
+from marl_agent import MARLAgent
+
 
 class GPUEnvironment:
     def __init__(self, scheduler="random"):
@@ -21,6 +23,9 @@ class GPUEnvironment:
         self.rr_index = 0
 
         self.agent = RLAgent()
+
+        # 🔥 NEW: Create one MARL agent for each GPU
+        self.marl_agents = [MARLAgent() for _ in self.gpus]
 
     def generate_llm_task(self):
         return Task()
@@ -55,27 +60,69 @@ class GPUEnvironment:
 
         selected_gpu.assign_task(task)
 
-        # 🔥 FINAL CLEAN REWARD
         reward = 0
 
-        # prefer less loaded GPU
         reward -= selected_gpu.get_queue_length()
 
-        # reward healthy GPU
         if not selected_gpu.crashed:
             reward += 5
 
-        # penalize crash strongly
         if selected_gpu.crashed:
             reward -= 40
 
-        # encourage balance
         queues = [g.get_queue_length() for g in self.gpus]
         reward -= (max(queues) - min(queues)) * 0.5
 
         next_state = self.agent.get_state(self.gpus)
 
         self.agent.update(state, action, reward, next_state, len(self.gpus))
+
+    # 🔥 NEW MARL SCHEDULER
+    def marl_scheduler(self, task):
+
+        willing_gpus = []
+
+        for i, gpu in enumerate(self.gpus):
+
+            state = self.marl_agents[i].get_local_state(gpu)
+
+            action = self.marl_agents[i].choose_action(state)
+
+            # If agent says ACCEPT and GPU not crashed
+            if action == 1 and not gpu.crashed:
+                willing_gpus.append((i, gpu))
+
+        # Choose least loaded among willing GPUs
+        if willing_gpus:
+
+            selected_index, selected_gpu = min(
+                willing_gpus,
+                key=lambda x: x[1].get_queue_length()
+            )
+
+            selected_gpu.assign_task(task)
+
+            # Train each MARL agent
+            for i, gpu in enumerate(self.gpus):
+
+                state = self.marl_agents[i].get_local_state(gpu)
+
+                reward = 0
+
+                if i == selected_index:
+                    reward += 5
+
+                if gpu.crashed:
+                    reward -= 40
+
+                next_state = self.marl_agents[i].get_local_state(gpu)
+
+                self.marl_agents[i].update(
+                    state,
+                    1 if i == selected_index else 0,
+                    reward,
+                    next_state
+                )
 
     # -----------------------
     # STEP FUNCTION
@@ -84,7 +131,6 @@ class GPUEnvironment:
     def step(self):
         self.time_step += 1
 
-        # 🔥 BURST TRAFFIC
         num_requests = random.choice([1, 2, 3, 5, 8])
 
         for _ in range(num_requests):
@@ -106,11 +152,18 @@ class GPUEnvironment:
             elif self.scheduler == "rl":
                 self.rl_scheduler(task)
 
-        # process tasks
+            # 🔥 NEW MARL OPTION
+            elif self.scheduler == "marl":
+                self.marl_scheduler(task)
+
         for gpu in self.gpus:
             gpu.process_tasks()
 
         self.agent.decay_epsilon()
+
+        # 🔥 Decay epsilon for all MARL agents
+        for marl_agent in self.marl_agents:
+            marl_agent.decay_epsilon()
 
     # -----------------------
     # METRICS

@@ -12,12 +12,14 @@ class MARLAgent:
     def get_local_state(self, gpu):
         return (
             gpu.get_queue_length(),
-            int(gpu.crashed)
+            int(gpu.crashed),
+            gpu.current_memory,
+            gpu.temperature
         )
 
     def choose_action(self, state):
         if random.random() < self.epsilon:
-            return random.choice([0, 1])  # 0 reject, 1 accept
+            return random.choice([0, 1])
 
         if state not in self.q_table:
             self.q_table[state] = [0, 0]

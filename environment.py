@@ -24,7 +24,7 @@ class GPUEnvironment:
 
         self.agent = RLAgent()
 
-        # 🔥 NEW: Create one MARL agent for each GPU
+        # 🔥 Create one MARL agent per GPU
         self.marl_agents = [MARLAgent() for _ in self.gpus]
 
     def generate_llm_task(self):
@@ -77,7 +77,10 @@ class GPUEnvironment:
 
         self.agent.update(state, action, reward, next_state, len(self.gpus))
 
-    # 🔥 NEW MARL SCHEDULER
+    # -----------------------
+    # IMPROVED MARL SCHEDULER
+    # -----------------------
+
     def marl_scheduler(self, task):
 
         willing_gpus = []
@@ -88,17 +91,31 @@ class GPUEnvironment:
 
             action = self.marl_agents[i].choose_action(state)
 
-            # If agent says ACCEPT and GPU not crashed
             if action == 1 and not gpu.crashed:
                 willing_gpus.append((i, gpu))
 
-        # Choose least loaded among willing GPUs
         if willing_gpus:
 
-            selected_index, selected_gpu = min(
-                willing_gpus,
-                key=lambda x: x[1].get_queue_length()
-            )
+            best_score = -999
+            selected_index = None
+            selected_gpu = None
+
+            for i, gpu in willing_gpus:
+
+                state = self.marl_agents[i].get_local_state(gpu)
+
+                if state not in self.marl_agents[i].q_table:
+                    self.marl_agents[i].q_table[state] = [0, 0]
+
+                q_score = self.marl_agents[i].q_table[state][1]
+
+                # 🔥 HYBRID LEARNED SCORE
+                score = q_score - (gpu.get_queue_length() * 2)
+
+                if score > best_score:
+                    best_score = score
+                    selected_index = i
+                    selected_gpu = gpu
 
             selected_gpu.assign_task(task)
 
@@ -110,10 +127,15 @@ class GPUEnvironment:
                 reward = 0
 
                 if i == selected_index:
-                    reward += 5
+                    reward += 10
 
                 if gpu.crashed:
                     reward -= 40
+
+                if gpu.current_memory > gpu.memory_capacity * 0.8:
+                    reward -= 10
+
+                reward -= gpu.get_queue_length() * 3
 
                 next_state = self.marl_agents[i].get_local_state(gpu)
 
@@ -152,7 +174,6 @@ class GPUEnvironment:
             elif self.scheduler == "rl":
                 self.rl_scheduler(task)
 
-            # 🔥 NEW MARL OPTION
             elif self.scheduler == "marl":
                 self.marl_scheduler(task)
 
@@ -161,7 +182,6 @@ class GPUEnvironment:
 
         self.agent.decay_epsilon()
 
-        # 🔥 Decay epsilon for all MARL agents
         for marl_agent in self.marl_agents:
             marl_agent.decay_epsilon()
 
